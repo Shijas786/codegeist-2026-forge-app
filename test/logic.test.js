@@ -82,3 +82,18 @@ test('example decisions only rule out the technologies they name', async () => {
   assert.equal(findConflict(rest, 'Add an external REST endpoint for partners'), null);
   assert.ok(findConflict(rest, 'Add a GraphQL endpoint for partners'));
 });
+
+test('negation in the rationale also counts as a ban', () => {
+  const decision = {
+    id: 'd9',
+    title: 'Postgres is the only datastore for services',
+    statement: 'Postgres is the only datastore for services.',
+    rationale: 'We will not use Redis or any second datastore in services. Sessions, queues and caches live in Postgres.',
+    status: 'active',
+    tags: [],
+    components: []
+  };
+  const conflict = findConflict(decision, 'Add Redis to cache sessions in the gateway');
+  assert.ok(conflict, 'expected a conflict when the rationale carries the negation');
+  assert.ok(!findConflict(decision, 'Document the backup runbook for Postgres'));
+});

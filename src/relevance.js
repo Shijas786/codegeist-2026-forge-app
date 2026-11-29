@@ -48,7 +48,11 @@ export function bannedTerms(statement) {
 
 export function findConflict(decision, workText) {
   if (decision.status !== 'active') return null;
-  const banned = bannedTerms(decision.statement);
+  // Bans live in the rationale as often as in the statement: "Postgres is the only
+  // datastore" with "WHY: we will not use Redis" rules out Redis just as much.
+  // Each part is scanned on its own so a negation near the end of one cannot ban
+  // words that happen to open the other.
+  const banned = [...new Set([...bannedTerms(decision.statement), ...bannedTerms(decision.rationale)])];
   if (!banned.length) return null;
   const words = tokenize(workText);
   const raw = String(workText || '').toLowerCase().split(/\s+/);
