@@ -122,3 +122,21 @@ test('exclusion after the adoption verb still bans', () => {
 test('dotted names are not sentence boundaries', () => {
   assert.ok(bannedTerms('We will not use Node.js for services').some((t) => t.startsWith('node')));
 });
+
+test('a ban cannot spill onto the technology the next line adopts', () => {
+  // Without newline boundaries the window after "not" would sweep in Postgres from line two.
+  assert.deepEqual(bannedTerms('We will not use Redis\nPostgres is the datastore'), ['redi']);
+  // The ban on line one itself still works.
+  assert.deepEqual(bannedTerms('We will not use Postgres for this\nUse Redis instead'), ['postgre']);
+});
+
+test('capability statements with will not are facts, not bans', () => {
+  assert.deepEqual(bannedTerms('Redis won\u2019t support backups the way we need.'), []);
+  assert.deepEqual(bannedTerms('Redis never supports our backup model.'), []);
+});
+
+test('not just / not only phrases include rather than exclude', () => {
+  assert.deepEqual(bannedTerms('Add Postgres, not just Redis'), []);
+  const decision = { status: 'active', statement: 'We will not use Redis for session storage.', rationale: '' };
+  assert.ok(findConflict(decision, 'Add Postgres, not just Redis'), 'inclusive adoption should still warn');
+});

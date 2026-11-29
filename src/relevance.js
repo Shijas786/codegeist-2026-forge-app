@@ -48,7 +48,9 @@ export function bannedTerms(statement) {
   // Sentences are scanned on their own so a ban at the end of one cannot reach into the next.
   // A period only ends a sentence when whitespace or the end follows, so dotted names
   // like Node.js stay intact (the work tokenizer keeps them too).
-  for (const sentence of normalized.split(/[.!?;]+(?=\s|$)/)) {
+  // Newlines end a sentence too: in Jira they are paragraph breaks, and without this
+  // a ban at the end of one line spills onto the technology the next line adopts.
+  for (const sentence of normalized.split(/[.!?;]+(?=\s|$)|\n+/)) {
     const words = sentence.replace(/[^a-z0-9+#.' -]+/g, ' ').split(/\s+/).filter(Boolean);
     words.forEach((w, i) => {
       const direct = DIRECT_NEGATIONS.includes(w);
@@ -58,8 +60,13 @@ export function bannedTerms(statement) {
       if (needsVerb) {
         const afterAuxiliary = i > 0 && AUXILIARIES.includes(words[i - 1]);
         const hasAdoption = window.some((t) => ADOPTIONS.includes(t));
+        // "won't" and "never" always negate a verb ("Redis won't support backups"
+        // states a fact); only bare "not" can exclude a noun phrase ("Postgres, not Redis").
+        if (w !== 'not' && !hasAdoption) return;
         if (afterAuxiliary && !hasAdoption) return;
-        if (!afterAuxiliary && !hasAdoption && window.length && !tokenize(window[0]).length) return;
+        // "not just X" / "not only X" includes X rather than excluding it.
+        if (['just', 'only'].includes(window[0])) return;
+        if (w === 'not' && !afterAuxiliary && !hasAdoption && window.length && !tokenize(window[0]).length) return;
       }
       for (const next of tokenize(window.join(' '))) {
         if (!ADOPTIONS.includes(next)) banned.add(next);
