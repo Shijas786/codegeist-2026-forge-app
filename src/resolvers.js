@@ -1,4 +1,4 @@
-import Resolver from '@forge/resolver';
+import Resolver from './forge-resolver-shim.cjs';
 import * as service from './service.js';
 import * as store from './store.js';
 import * as graph from './graph.js';
