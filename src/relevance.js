@@ -1,8 +1,7 @@
 // Ranks recorded decisions against a piece of work and flags possible contradictions. Pure functions.
 import { termFrequencies, tokenize } from './text.js';
 
-const NEGATIONS = ['not', "won't", 'never', 'no', 'avoid', 'drop', 'deprecate', 'remove', 'stop', 'ban', 'without'];
-const ADOPTIONS = ['use', 'adopt', 'add', 'introduce', 'migrate', 'switch', 'implement', 'integrate', 'build', 'enable'];
+const ADOPTIONS = ['use', 'adopt', 'add', 'introduce', 'migrate', 'switch', 'implement', 'integrate', 'build', 'enable', 'allow', 'permit'];
 
 export function decisionText(d) {
   return [d.title, d.statement, d.rationale, (d.tags || []).join(' ')].filter(Boolean).join(' ');
@@ -33,22 +32,59 @@ function overlap(a = [], b = []) {
   return [...new Set(b.map((x) => String(x).toLowerCase()))].filter((x) => set.has(x));
 }
 
-// A decision "bans" a term when a negation sits within 4 tokens before it in the decision statement.
+// A decision "bans" a term when a negation governs it. "not/won't/never" only ban
+// through an adoption verb ("will not use Redis"); descriptive sentences like "Redis
+// does not support backups" state a fact, not a rule. Inherently negative verbs
+// (avoid, drop, ...) and "no/without" ban what follows them directly.
+const DIRECT_NEGATIONS = ['no', 'without', 'avoid', 'drop', 'deprecate', 'remove', 'stop', 'ban'];
+const VERB_NEGATIONS = ['not', "won't", 'never'];
+// Auxiliaries before "not" mark a verbal negation ("does not support"); anything else
+// ("use Postgres, not Redis") is a noun-phrase exclusion and bans directly.
+const AUXILIARIES = ['do', 'does', 'did', 'is', 'are', 'was', 'were', 'will', 'would', 'can', 'could', 'should', 'shall', 'may', 'might', 'must', 'has', 'have', 'had'];
+
 export function bannedTerms(statement) {
-  const words = String(statement || '').toLowerCase().replace(/[^a-z0-9+#.' -]+/g, ' ').split(/\s+/);
+  const normalized = String(statement || '').toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"');
   const banned = new Set();
-  words.forEach((w, i) => {
-    if (!NEGATIONS.includes(w)) return;
-    for (const next of tokenize(words.slice(i + 1, i + 5).join(' '))) {
-      if (!ADOPTIONS.includes(next)) banned.add(next);
-    }
-  });
+  // Sentences are scanned on their own so a ban at the end of one cannot reach into the next.
+  // A period only ends a sentence when whitespace or the end follows, so dotted names
+  // like Node.js stay intact (the work tokenizer keeps them too).
+  // Newlines end a sentence too: in Jira they are paragraph breaks, and without this
+  // a ban at the end of one line spills onto the technology the next line adopts.
+  // A line ending in a colon continues onto the next ("Do not use:\nRedis").
+  const continued = normalized.replace(/:(\s*)\n+/g, ':$1');
+  for (const sentence of continued.split(/[.!?;]+(?=\s|$)|\n+/)) {
+    const words = sentence.replace(/[^a-z0-9+#.' -]+/g, ' ').split(/\s+/).filter(Boolean);
+    words.forEach((w, i) => {
+      const direct = DIRECT_NEGATIONS.includes(w);
+      const needsVerb = VERB_NEGATIONS.includes(w);
+      if (!direct && !needsVerb) return;
+      const window = words.slice(i + 1, i + 5);
+      if (needsVerb) {
+        const afterAuxiliary = i > 0 && AUXILIARIES.includes(words[i - 1]);
+        const hasAdoption = window.some((t) => ADOPTIONS.includes(t));
+        // "won't" and "never" always negate a verb ("Redis won't support backups"
+        // states a fact); only bare "not" can exclude a noun phrase ("Postgres, not Redis").
+        if (w !== 'not' && !hasAdoption) return;
+        if (afterAuxiliary && !hasAdoption) return;
+        // "not just X" / "not only X" includes X rather than excluding it.
+        if (['just', 'only'].includes(window[0])) return;
+        if (w === 'not' && !afterAuxiliary && !hasAdoption && window.length && !tokenize(window[0]).length) return;
+      }
+      for (const next of tokenize(window.join(' '))) {
+        if (!ADOPTIONS.includes(next)) banned.add(next);
+      }
+    });
+  }
   return [...banned];
 }
 
 export function findConflict(decision, workText) {
   if (decision.status !== 'active') return null;
-  const banned = bannedTerms(decision.statement);
+  // Bans live in the rationale as often as in the statement: "Postgres is the only
+  // datastore" with "WHY: we will not use Redis" rules out Redis just as much.
+  // Each part is scanned on its own so a negation near the end of one cannot ban
+  // words that happen to open the other.
+  const banned = [...new Set([...bannedTerms(decision.statement), ...bannedTerms(decision.rationale)])];
   if (!banned.length) return null;
   const words = tokenize(workText);
   const raw = String(workText || '').toLowerCase().split(/\s+/);

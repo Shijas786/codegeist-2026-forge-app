@@ -82,3 +82,70 @@ test('example decisions only rule out the technologies they name', async () => {
   assert.equal(findConflict(rest, 'Add an external REST endpoint for partners'), null);
   assert.ok(findConflict(rest, 'Add a GraphQL endpoint for partners'));
 });
+
+test('negation in the rationale also counts as a ban', () => {
+  const decision = {
+    id: 'd9',
+    title: 'Postgres is the only datastore for services',
+    statement: 'Postgres is the only datastore for services.',
+    rationale: 'We will not use Redis or any second datastore in services. Sessions, queues and caches live in Postgres.',
+    status: 'active',
+    tags: [],
+    components: []
+  };
+  const conflict = findConflict(decision, 'Add Redis to cache sessions in the gateway');
+  assert.ok(conflict, 'expected a conflict when the rationale carries the negation');
+  assert.ok(!findConflict(decision, 'Document the backup runbook for Postgres'));
+});
+
+test('descriptive rationale does not ban what it describes', () => {
+  assert.deepEqual(bannedTerms('Redis does not support backups the way we need.'), []);
+  assert.equal(findConflict({ status: 'active', statement: 'We use Postgres.', rationale: 'Redis does not support backups the way we need.' }, 'Add backups to Postgres'), null);
+});
+
+test('a ban cannot reach across a sentence boundary', () => {
+  assert.deepEqual(bannedTerms('We will not use Redis. Postgres is our datastore.'), ['redi']);
+});
+
+test('curly apostrophes still count as negations', () => {
+  assert.ok(bannedTerms('We won\u2019t use Redis.').includes('redi'));
+});
+
+test('exclusion after the adoption verb still bans', () => {
+  assert.ok(bannedTerms('We will use Postgres for session storage, not Redis.').includes('redi'));
+  assert.deepEqual(bannedTerms('Redis does not support backups the way we need.'), []);
+  const decision = { status: 'active', statement: 'We will use Postgres for session storage, not Redis.', rationale: '' };
+  assert.ok(findConflict(decision, 'Add Redis for sessions'));
+  assert.equal(findConflict(decision, 'We will not use Redis here either, Postgres it is'), null);
+});
+
+test('dotted names are not sentence boundaries', () => {
+  assert.ok(bannedTerms('We will not use Node.js for services').some((t) => t.startsWith('node')));
+});
+
+test('a ban cannot spill onto the technology the next line adopts', () => {
+  // Without newline boundaries the window after "not" would sweep in Postgres from line two.
+  assert.deepEqual(bannedTerms('We will not use Redis\nPostgres is the datastore'), ['redi']);
+  // The ban on line one itself still works.
+  assert.deepEqual(bannedTerms('We will not use Postgres for this\nUse Redis instead'), ['postgre']);
+});
+
+test('capability statements with will not are facts, not bans', () => {
+  assert.deepEqual(bannedTerms('Redis won\u2019t support backups the way we need.'), []);
+  assert.deepEqual(bannedTerms('Redis never supports our backup model.'), []);
+});
+
+test('not just / not only phrases include rather than exclude', () => {
+  assert.deepEqual(bannedTerms('Add Postgres, not just Redis'), []);
+  const decision = { status: 'active', statement: 'We will not use Redis for session storage.', rationale: '' };
+  assert.ok(findConflict(decision, 'Add Postgres, not just Redis'), 'inclusive adoption should still warn');
+});
+
+test('permission phrasing bans the technology', () => {
+  assert.ok(bannedTerms('Never allow Redis in production.').includes('redi'));
+  assert.ok(bannedTerms('We won\u2019t allow Redis in production.').includes('redi'));
+});
+
+test('a colon continues a ban onto the next line', () => {
+  assert.ok(bannedTerms('Do not use:\nRedis').includes('redi'));
+});
