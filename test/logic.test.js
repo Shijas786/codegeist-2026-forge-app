@@ -140,3 +140,12 @@ test('not just / not only phrases include rather than exclude', () => {
   const decision = { status: 'active', statement: 'We will not use Redis for session storage.', rationale: '' };
   assert.ok(findConflict(decision, 'Add Postgres, not just Redis'), 'inclusive adoption should still warn');
 });
+
+test('permission phrasing bans the technology', () => {
+  assert.ok(bannedTerms('Never allow Redis in production.').includes('redi'));
+  assert.ok(bannedTerms('We won\u2019t allow Redis in production.').includes('redi'));
+});
+
+test('a colon continues a ban onto the next line', () => {
+  assert.ok(bannedTerms('Do not use:\nRedis').includes('redi'));
+});

@@ -1,7 +1,7 @@
 // Ranks recorded decisions against a piece of work and flags possible contradictions. Pure functions.
 import { termFrequencies, tokenize } from './text.js';
 
-const ADOPTIONS = ['use', 'adopt', 'add', 'introduce', 'migrate', 'switch', 'implement', 'integrate', 'build', 'enable'];
+const ADOPTIONS = ['use', 'adopt', 'add', 'introduce', 'migrate', 'switch', 'implement', 'integrate', 'build', 'enable', 'allow', 'permit'];
 
 export function decisionText(d) {
   return [d.title, d.statement, d.rationale, (d.tags || []).join(' ')].filter(Boolean).join(' ');
@@ -50,7 +50,9 @@ export function bannedTerms(statement) {
   // like Node.js stay intact (the work tokenizer keeps them too).
   // Newlines end a sentence too: in Jira they are paragraph breaks, and without this
   // a ban at the end of one line spills onto the technology the next line adopts.
-  for (const sentence of normalized.split(/[.!?;]+(?=\s|$)|\n+/)) {
+  // A line ending in a colon continues onto the next ("Do not use:\nRedis").
+  const continued = normalized.replace(/:(\s*)\n+/g, ':$1');
+  for (const sentence of continued.split(/[.!?;]+(?=\s|$)|\n+/)) {
     const words = sentence.replace(/[^a-z0-9+#.' -]+/g, ' ').split(/\s+/).filter(Boolean);
     words.forEach((w, i) => {
       const direct = DIRECT_NEGATIONS.includes(w);
