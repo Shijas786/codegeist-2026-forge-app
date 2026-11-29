@@ -110,3 +110,10 @@ export async function isJiraAdmin() {
     return false;
   }
 }
+
+// True when the issue has a security level, so its content must not be repeated where others can read it.
+export async function hasSecurityLevel(issueKey) {
+  const res = await request('app', route`/rest/api/3/issue/${issueKey}?fields=security`);
+  if (!res.ok) return true;
+  return !!(await res.json()).fields?.security;
+}
