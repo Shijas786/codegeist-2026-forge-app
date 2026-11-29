@@ -19,7 +19,7 @@ async function request(as, path, options) {
   return api.asApp().requestJira(path, opts);
 }
 
-const FIELDS = 'summary,description,components,labels,issuelinks,parent,project,status,issuetype';
+const FIELDS = 'summary,description,components,labels,issuelinks,parent,project,status,issuetype,created';
 
 export function shapeIssue(issue) {
   const f = issue.fields || {};
@@ -29,6 +29,7 @@ export function shapeIssue(issue) {
     id: issue.id,
     key: issue.key,
     summary: f.summary || '',
+    created: f.created,
     description,
     text: `${f.summary || ''}\n${description}`,
     components: (f.components || []).map((c) => c.name),

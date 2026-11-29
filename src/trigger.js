@@ -11,6 +11,6 @@ export async function onComment(event) {
 export async function onIssueChange(event) {
   const issueKey = event.issue?.key;
   if (!issueKey) return;
-  const result = await guardIssue(issueKey);
+  const result = await guardIssue(issueKey, { updated: event.eventType === 'avi:jira:updated:issue' });
   if (!result.skipped) console.log(`guard ${issueKey}`, JSON.stringify(result));
 }

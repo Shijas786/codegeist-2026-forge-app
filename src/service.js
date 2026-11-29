@@ -137,10 +137,14 @@ export async function handleComment({ issueKey, commentId }) {
 
 // Called when an issue is created or edited: posts one comment per active decision the issue now contradicts.
 // Only decisions from the issue's own project (or no project) are quoted, so nothing leaks across projects.
-export async function guardIssue(issueKey) {
+export async function guardIssue(issueKey, { updated = false } = {}) {
   if (!(await store.getSettings()).warnOnConflict) return { skipped: true };
   const res = await decisionsForIssue(issueKey, { as: 'app', withGraph: false });
   if (res.error) return { skipped: true };
+  // Creating an issue fires created and updated within a second of each other;
+  // the created invocation covers fresh issues, so an update on one would
+  // duplicate the warning (both read the warned ledger before either writes).
+  if (updated && res.issue.created && Date.now() - new Date(res.issue.created).getTime() < 2 * 60 * 1000) return { skipped: true };
   const warned = new Set(await store.warnedOn(res.issue.key));
   const fresh = [];
   for (const m of res.matches) {
@@ -156,13 +160,16 @@ export async function guardIssue(issueKey) {
     const by = [d.decidedByName, d.decidedAt && String(d.decidedAt).slice(0, 10), d.sourceIssueKey && `on ${d.sourceIssueKey}`].filter(Boolean).join(', ');
     return `- ${d.id} "${truncate(d.title, 100)}"${by ? ` (${by})` : ''}: ${m.conflict.reason}`;
   });
+  // Mark before posting: creation fires both created and updated events within
+  // seconds of each other, and marking after the post leaves a race window both
+  // invocations slip through, duplicating the warning.
+  await store.markWarned(res.issue.key, fresh.map((m) => m.decision.id));
   const posted = await jira.addComment(
     res.issue.key,
     `Precedent: this work may contradict ${fresh.length === 1 ? 'a decision' : `${fresh.length} decisions`} your team already made.\n${lines.join('\n')}\nIf the decision no longer holds, supersede it in the Precedent panel so the ledger stays true.`,
     'app'
   );
   if (!posted) return { skipped: true };
-  await store.markWarned(res.issue.key, fresh.map((m) => m.decision.id));
   return { warned: fresh.map((m) => m.decision.id) };
 }
 
