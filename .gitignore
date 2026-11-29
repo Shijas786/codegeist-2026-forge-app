@@ -1,4 +1,5 @@
-node_modules/
-.forge/
 *.log
 .env
+.forge/
+node_modules/
+.forge_app_inspect_stats.json
