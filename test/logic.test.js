@@ -97,3 +97,16 @@ test('negation in the rationale also counts as a ban', () => {
   assert.ok(conflict, 'expected a conflict when the rationale carries the negation');
   assert.ok(!findConflict(decision, 'Document the backup runbook for Postgres'));
 });
+
+test('descriptive rationale does not ban what it describes', () => {
+  assert.deepEqual(bannedTerms('Redis does not support backups the way we need.'), []);
+  assert.equal(findConflict({ status: 'active', statement: 'We use Postgres.', rationale: 'Redis does not support backups the way we need.' }, 'Add backups to Postgres'), null);
+});
+
+test('a ban cannot reach across a sentence boundary', () => {
+  assert.deepEqual(bannedTerms('We will not use Redis. Postgres is our datastore.'), ['redi']);
+});
+
+test('curly apostrophes still count as negations', () => {
+  assert.ok(bannedTerms('We won\u2019t use Redis.').includes('redi'));
+});

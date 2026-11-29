@@ -1,7 +1,6 @@
 // Ranks recorded decisions against a piece of work and flags possible contradictions. Pure functions.
 import { termFrequencies, tokenize } from './text.js';
 
-const NEGATIONS = ['not', "won't", 'never', 'no', 'avoid', 'drop', 'deprecate', 'remove', 'stop', 'ban', 'without'];
 const ADOPTIONS = ['use', 'adopt', 'add', 'introduce', 'migrate', 'switch', 'implement', 'integrate', 'build', 'enable'];
 
 export function decisionText(d) {
@@ -33,16 +32,30 @@ function overlap(a = [], b = []) {
   return [...new Set(b.map((x) => String(x).toLowerCase()))].filter((x) => set.has(x));
 }
 
-// A decision "bans" a term when a negation sits within 4 tokens before it in the decision statement.
+// A decision "bans" a term when a negation governs it. "not/won't/never" only ban
+// through an adoption verb ("will not use Redis"); descriptive sentences like "Redis
+// does not support backups" state a fact, not a rule. Inherently negative verbs
+// (avoid, drop, ...) and "no/without" ban what follows them directly.
+const DIRECT_NEGATIONS = ['no', 'without', 'avoid', 'drop', 'deprecate', 'remove', 'stop', 'ban'];
+const VERB_NEGATIONS = ['not', "won't", 'never'];
+
 export function bannedTerms(statement) {
-  const words = String(statement || '').toLowerCase().replace(/[^a-z0-9+#.' -]+/g, ' ').split(/\s+/);
+  const normalized = String(statement || '').toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"');
   const banned = new Set();
-  words.forEach((w, i) => {
-    if (!NEGATIONS.includes(w)) return;
-    for (const next of tokenize(words.slice(i + 1, i + 5).join(' '))) {
-      if (!ADOPTIONS.includes(next)) banned.add(next);
-    }
-  });
+  // Sentences are scanned on their own so a ban at the end of one cannot reach into the next.
+  for (const sentence of normalized.split(/[.!?;\n]+/)) {
+    const words = sentence.replace(/[^a-z0-9+#.' -]+/g, ' ').split(/\s+/).filter(Boolean);
+    words.forEach((w, i) => {
+      const direct = DIRECT_NEGATIONS.includes(w);
+      const needsVerb = VERB_NEGATIONS.includes(w);
+      if (!direct && !needsVerb) return;
+      const window = words.slice(i + 1, i + 5);
+      if (needsVerb && !window.some((t) => ADOPTIONS.includes(t))) return;
+      for (const next of tokenize(window.join(' '))) {
+        if (!ADOPTIONS.includes(next)) banned.add(next);
+      }
+    });
+  }
   return [...banned];
 }
 
