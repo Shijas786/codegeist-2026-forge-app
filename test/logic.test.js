@@ -110,3 +110,15 @@ test('a ban cannot reach across a sentence boundary', () => {
 test('curly apostrophes still count as negations', () => {
   assert.ok(bannedTerms('We won\u2019t use Redis.').includes('redi'));
 });
+
+test('exclusion after the adoption verb still bans', () => {
+  assert.ok(bannedTerms('We will use Postgres for session storage, not Redis.').includes('redi'));
+  assert.deepEqual(bannedTerms('Redis does not support backups the way we need.'), []);
+  const decision = { status: 'active', statement: 'We will use Postgres for session storage, not Redis.', rationale: '' };
+  assert.ok(findConflict(decision, 'Add Redis for sessions'));
+  assert.equal(findConflict(decision, 'We will not use Redis here either, Postgres it is'), null);
+});
+
+test('dotted names are not sentence boundaries', () => {
+  assert.ok(bannedTerms('We will not use Node.js for services').some((t) => t.startsWith('node')));
+});

@@ -38,19 +38,29 @@ function overlap(a = [], b = []) {
 // (avoid, drop, ...) and "no/without" ban what follows them directly.
 const DIRECT_NEGATIONS = ['no', 'without', 'avoid', 'drop', 'deprecate', 'remove', 'stop', 'ban'];
 const VERB_NEGATIONS = ['not', "won't", 'never'];
+// Auxiliaries before "not" mark a verbal negation ("does not support"); anything else
+// ("use Postgres, not Redis") is a noun-phrase exclusion and bans directly.
+const AUXILIARIES = ['do', 'does', 'did', 'is', 'are', 'was', 'were', 'will', 'would', 'can', 'could', 'should', 'shall', 'may', 'might', 'must', 'has', 'have', 'had'];
 
 export function bannedTerms(statement) {
   const normalized = String(statement || '').toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"');
   const banned = new Set();
   // Sentences are scanned on their own so a ban at the end of one cannot reach into the next.
-  for (const sentence of normalized.split(/[.!?;\n]+/)) {
+  // A period only ends a sentence when whitespace or the end follows, so dotted names
+  // like Node.js stay intact (the work tokenizer keeps them too).
+  for (const sentence of normalized.split(/[.!?;]+(?=\s|$)/)) {
     const words = sentence.replace(/[^a-z0-9+#.' -]+/g, ' ').split(/\s+/).filter(Boolean);
     words.forEach((w, i) => {
       const direct = DIRECT_NEGATIONS.includes(w);
       const needsVerb = VERB_NEGATIONS.includes(w);
       if (!direct && !needsVerb) return;
       const window = words.slice(i + 1, i + 5);
-      if (needsVerb && !window.some((t) => ADOPTIONS.includes(t))) return;
+      if (needsVerb) {
+        const afterAuxiliary = i > 0 && AUXILIARIES.includes(words[i - 1]);
+        const hasAdoption = window.some((t) => ADOPTIONS.includes(t));
+        if (afterAuxiliary && !hasAdoption) return;
+        if (!afterAuxiliary && !hasAdoption && window.length && !tokenize(window[0]).length) return;
+      }
       for (const next of tokenize(window.join(' '))) {
         if (!ADOPTIONS.includes(next)) banned.add(next);
       }
